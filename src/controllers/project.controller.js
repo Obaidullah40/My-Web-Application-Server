@@ -4,7 +4,9 @@ const Invoice = require('../models/Invoice');
 const Payment = require('../models/Payment');
 const asyncHandler = require('../utils/asyncHandler');
 const { AppError } = require('../middleware/errorHandler');
-const { buildInvoiceViews, buildPaymentViews, buildSummary } = require('../services/invoiceReport');
+const { buildInvoiceViews, buildPaymentViews } = require('../services/invoiceReport');
+const { buildProjectSummary } = require('../services/projectAllocation');
+const { normalizeTechnologies } = require('../utils/technologies');
 
 const STATUSES = ['planning', 'in_progress', 'completed', 'on_hold', 'cancelled'];
 const STRING_FIELDS = ['name', 'description', 'notes', 'status', 'clientId'];
@@ -12,6 +14,9 @@ const DATE_FIELDS = ['startDate', 'deadline', 'completionDate'];
 const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Invoices that include this project (as the main project or as one of several).
+const invoicesOfProject = (projectId) => ({ $or: [{ projectId }, { projectIds: projectId }] });
 
 // Reads only the allowed fields and checks their types.
 function pickFields(body = {}) {
@@ -47,13 +52,7 @@ function pickFields(body = {}) {
   }
 
   if (body.technologies !== undefined) {
-    if (!Array.isArray(body.technologies) || body.technologies.some((t) => typeof t !== 'string')) {
-      throw new AppError('Technologies must be a list of text', 400);
-    }
-    data.technologies = body.technologies
-      .map((t) => t.trim())
-      .filter(Boolean)
-      .slice(0, 30);
+    data.technologies = normalizeTechnologies(body.technologies);
   }
 
   return data;
@@ -127,6 +126,26 @@ const listProjects = asyncHandler(async (req, res) => {
   });
 });
 
+// GET /api/projects/technologies — every technology used by any project, for the admin picker
+const listTechnologies = asyncHandler(async (req, res) => {
+  const used = await Project.distinct('technologies');
+
+  const seen = new Set();
+  const technologies = [];
+  for (const item of used) {
+    if (typeof item !== 'string') continue;
+    const name = item.trim();
+    const key = name.toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    technologies.push(name);
+  }
+
+  technologies.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+
+  res.json({ success: true, technologies });
+});
+
 // GET /api/projects/:id — project + its client, invoices, payments and totals
 const getProject = asyncHandler(async (req, res) => {
   const found = await Project.findById(req.params.id).populate('clientId', 'name company').lean();
@@ -134,15 +153,28 @@ const getProject = asyncHandler(async (req, res) => {
 
   const project = withClient(found);
 
-  const [rawInvoices, rawPayments] = await Promise.all([
-    Invoice.find({ projectId: project._id }).sort({ issueDate: -1 }).lean(),
-    Payment.find({ projectId: project._id }).sort({ paymentDate: -1 }).lean(),
+  const rawInvoices = await Invoice.find(invoicesOfProject(project._id)).sort({ issueDate: -1 }).lean();
+
+  // An invoice can cover other projects too: load their names and all payments of these invoices.
+  const projectIdsOnInvoices = [
+    ...new Set(
+      rawInvoices.flatMap((i) => (i.projectIds && i.projectIds.length > 0 ? i.projectIds : [i.projectId]).map(String))
+    ),
+  ];
+  const [rawPayments, projectsOnInvoices] = await Promise.all([
+    Payment.find({ invoiceId: { $in: rawInvoices.map((i) => i._id) } })
+      .sort({ paymentDate: -1 })
+      .lean(),
+    Project.find({ _id: { $in: projectIdsOnInvoices } })
+      .select('name')
+      .lean(),
   ]);
 
-  const projectNameById = new Map([[String(project._id), project.name]]);
-  const invoices = buildInvoiceViews({ invoices: rawInvoices, payments: rawPayments, projectNameById });
+  const projectNameById = new Map(projectsOnInvoices.map((p) => [String(p._id), p.name]));
+  const views = buildInvoiceViews({ invoices: rawInvoices, payments: rawPayments, projectNameById });
+  // For invoices shared with other projects, the totals show only this project's part.
+  const { invoices, summary } = buildProjectSummary({ rawInvoices, views, projectId: project._id });
   const payments = buildPaymentViews({ payments: rawPayments, invoices: rawInvoices });
-  const summary = buildSummary(invoices);
 
   res.json({ success: true, project, client: project.client, invoices, payments, summary });
 });
@@ -170,7 +202,7 @@ const updateProject = asyncHandler(async (req, res) => {
   // because the invoices and payments belong to the original client.
   if (data.clientId && String(project.clientId) !== data.clientId) {
     await ensureClientExists(data.clientId);
-    if ((await Invoice.countDocuments({ projectId: project._id })) > 0) {
+    if ((await Invoice.countDocuments(invoicesOfProject(project._id))) > 0) {
       throw new AppError('This project has invoices, so its client cannot be changed.', 409);
     }
   }
@@ -188,7 +220,7 @@ const deleteProject = asyncHandler(async (req, res) => {
   const project = await Project.findById(req.params.id);
   if (!project) throw new AppError('Project not found', 404);
 
-  if ((await Invoice.countDocuments({ projectId: project._id })) > 0) {
+  if ((await Invoice.countDocuments(invoicesOfProject(project._id))) > 0) {
     throw new AppError(
       'This project has invoices and cannot be deleted. Mark it as cancelled instead.',
       409
@@ -199,4 +231,11 @@ const deleteProject = asyncHandler(async (req, res) => {
   res.json({ success: true, message: 'Project deleted' });
 });
 
-module.exports = { listProjects, getProject, createProject, updateProject, deleteProject };
+module.exports = {
+  listProjects,
+  listTechnologies,
+  getProject,
+  createProject,
+  updateProject,
+  deleteProject,
+};

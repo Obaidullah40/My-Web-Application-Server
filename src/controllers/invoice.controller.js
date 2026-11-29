@@ -8,6 +8,7 @@ const { parseInvoiceInput, checkInvoiceDates } = require('../validators/invoiceI
 const { calculateInvoiceTotals, calculatePaymentSummary } = require('../services/invoiceCalc');
 const { generateInvoiceNumber } = require('../services/invoiceNumber');
 const { buildInvoiceViews, buildPaymentViews } = require('../services/invoiceReport');
+const { normalizeItemProjects, getInvoiceProjectIds, sameIds } = require('../services/invoiceProjects');
 
 const ALL_STATUSES = ['draft', 'sent', 'unpaid', 'partially_paid', 'paid', 'overdue', 'cancelled'];
 const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
@@ -27,22 +28,28 @@ function safeTotals(values) {
 const plainItems = (items) =>
   items.map((i) => ({
     description: i.description,
+    details: i.details,
+    itemType: i.itemType,
+    projectId: i.projectId,
     quantity: i.quantity,
     rate: i.rate,
     usdAmount: i.usdAmount,
     exchangeRate: i.exchangeRate,
+    extraChargeUsd: i.extraChargeUsd,
   }));
 
-// The project must exist and belong to the chosen client.
-async function ensureClientAndProject(clientId, projectId) {
-  const [client, project] = await Promise.all([
+// The client must exist, and every project must exist and belong to that client.
+async function ensureClientAndProjects(clientId, projectIds) {
+  const [client, projects] = await Promise.all([
     Client.exists({ _id: clientId }),
-    Project.findById(projectId).select('clientId'),
+    Project.find({ _id: { $in: projectIds } })
+      .select('clientId')
+      .lean(),
   ]);
   if (!client) throw new AppError('Client not found', 404);
-  if (!project) throw new AppError('Project not found', 404);
-  if (String(project.clientId) !== String(clientId)) {
-    throw new AppError('This project does not belong to the selected client', 400);
+  if (projects.length !== projectIds.length) throw new AppError('Project not found', 404);
+  if (projects.some((p) => String(p.clientId) !== String(clientId))) {
+    throw new AppError('A selected project does not belong to the selected client', 400);
   }
 }
 
@@ -71,7 +78,8 @@ const listInvoices = asyncHandler(async (req, res) => {
     filter.clientId = req.query.clientId;
   }
   if (typeof req.query.projectId === 'string' && OBJECT_ID_RE.test(req.query.projectId)) {
-    filter.projectId = req.query.projectId;
+    // an invoice can cover several projects
+    filter.$or = [{ projectId: req.query.projectId }, { projectIds: req.query.projectId }];
   }
   if (typeof req.query.search === 'string' && req.query.search.trim()) {
     filter.invoiceNumber = new RegExp(escapeRegex(req.query.search.trim()), 'i');
@@ -81,12 +89,18 @@ const listInvoices = asyncHandler(async (req, res) => {
 
   const invoiceIds = rawInvoices.map((i) => i._id);
   const clientIds = [...new Set(rawInvoices.map((i) => String(i.clientId)))];
-  const projectIds = [...new Set(rawInvoices.map((i) => String(i.projectId)))];
+  const projectIds = [...new Set(rawInvoices.flatMap(getInvoiceProjectIds))];
 
   const [payments, clients, projects] = await Promise.all([
-    Payment.find({ invoiceId: { $in: invoiceIds } }).select('invoiceId amount').lean(),
-    Client.find({ _id: { $in: clientIds } }).select('name').lean(),
-    Project.find({ _id: { $in: projectIds } }).select('name').lean(),
+    Payment.find({ invoiceId: { $in: invoiceIds } })
+      .select('invoiceId amount')
+      .lean(),
+    Client.find({ _id: { $in: clientIds } })
+      .select('name')
+      .lean(),
+    Project.find({ _id: { $in: projectIds } })
+      .select('name')
+      .lean(),
   ]);
 
   const clientNameById = new Map(clients.map((c) => [String(c._id), c.name]));
@@ -115,20 +129,31 @@ const getInvoice = asyncHandler(async (req, res) => {
   const invoice = await Invoice.findById(req.params.id).lean();
   if (!invoice) throw new AppError('Invoice not found', 404);
 
-  const [rawPayments, client, project] = await Promise.all([
+  const projectIds = getInvoiceProjectIds(invoice);
+
+  const [rawPayments, client, projectDocs] = await Promise.all([
     Payment.find({ invoiceId: invoice._id }).sort({ paymentDate: 1 }).lean(),
     Client.findById(invoice.clientId).select('name company email phone address').lean(),
-    Project.findById(invoice.projectId).select('name').lean(),
+    Project.find({ _id: { $in: projectIds } })
+      .select('name')
+      .lean(),
   ]);
+
+  // keep the order of the invoice (main project first)
+  const projects = projectIds
+    .map((id) => projectDocs.find((p) => String(p._id) === id))
+    .filter(Boolean)
+    .map((p) => ({ _id: p._id, name: p.name }));
 
   const [view] = buildInvoiceViews({ invoices: [invoice], payments: rawPayments });
   const payments = buildPaymentViews({ payments: rawPayments, invoices: [invoice] });
 
   res.json({
     success: true,
-    invoice,
+    invoice: { ...invoice, projectIds },
     client,
-    project,
+    project: projects[0] || null,
+    projects,
     payments,
     totalPaid: view.totalPaid,
     balanceDue: view.balanceDue,
@@ -141,7 +166,10 @@ const getInvoice = asyncHandler(async (req, res) => {
 const createInvoice = asyncHandler(async (req, res) => {
   const data = parseInvoiceInput(req.body, { partial: false });
   checkInvoiceDates(data.issueDate, data.dueDate);
-  await ensureClientAndProject(data.clientId, data.projectId);
+  await ensureClientAndProjects(data.clientId, data.projectIds);
+
+  // Every item belongs to one of the invoice's projects.
+  data.items = normalizeItemProjects(data.items, data.projectIds);
 
   // Check the amounts first so a bad request never uses up an invoice number.
   safeTotals(data);
@@ -173,14 +201,23 @@ const updateInvoice = asyncHandler(async (req, res) => {
     throw new AppError('An invoice with money received cannot be cancelled. Reverse the payments first.', 409);
   }
 
+  const currentProjectIds = getInvoiceProjectIds(invoice);
+  const nextProjectIds = data.projectIds || currentProjectIds;
   const clientChanged = data.clientId && String(invoice.clientId) !== data.clientId;
-  const projectChanged = data.projectId && String(invoice.projectId) !== data.projectId;
-  if (clientChanged || projectChanged) {
+  const projectsChanged = !sameIds(nextProjectIds, currentProjectIds);
+
+  if (clientChanged || projectsChanged) {
     if (hasPayments) {
       throw new AppError('An invoice with payments cannot be moved to another client or project', 409);
     }
-    await ensureClientAndProject(data.clientId || invoice.clientId, data.projectId || invoice.projectId);
+    await ensureClientAndProjects(data.clientId || invoice.clientId, nextProjectIds);
   }
+
+  // Keep the project list and the item-to-project links consistent.
+  // (This also upgrades older single-project invoices.)
+  data.projectIds = nextProjectIds;
+  data.projectId = nextProjectIds[0];
+  data.items = normalizeItemProjects(data.items || plainItems(invoice.items), nextProjectIds);
 
   invoice.set(data);
   checkInvoiceDates(invoice.issueDate, invoice.dueDate);
@@ -189,6 +226,7 @@ const updateInvoice = asyncHandler(async (req, res) => {
   const totals = safeTotals({
     items: plainItems(invoice.items),
     discount: invoice.discount,
+    discountPercent: invoice.discountPercent,
     additionalCharge: invoice.additionalCharge,
     tax: invoice.tax,
   });

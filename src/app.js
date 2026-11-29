@@ -5,10 +5,14 @@ const morgan = require('morgan');
 const cookieParser = require('cookie-parser');
 const rateLimit = require('express-rate-limit');
 
-const { clientOrigin, nodeEnv } = require('./config/env');
+const { clientOrigin, nodeEnv, trustProxy } = require('./config/env');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
+
+// Behind a hosting proxy, req.ip would be the proxy's address and every visitor would share
+// one rate limit. Trusting the right number of proxy hops gives the visitor's real address.
+app.set('trust proxy', trustProxy);
 
 // --- Security & parsing middleware ---
 app.use(helmet());
@@ -48,6 +52,18 @@ app.use('/api/projects', require('./routes/project.routes'));
 app.use('/api/invoices', require('./routes/invoice.routes'));
 app.use('/api/payments', require('./routes/payment.routes'));
 app.use('/api/settings', require('./routes/settings.routes'));
+app.use('/api/dashboard', require('./routes/dashboard.routes'));
+app.use('/api/inquiries', require('./routes/inquiry.routes'));
+app.use('/api/profile', require('./routes/profile.routes'));
+app.use('/api/portfolio-projects', require('./routes/portfolioProject.routes'));
+app.use('/api/uploads', require('./routes/upload.routes'));
+const content = require('./routes/content.routes');
+app.use('/api/skills', content.skillRoutes);
+app.use('/api/services', content.serviceRoutes);
+app.use('/api/experiences', content.experienceRoutes);
+app.use('/api/testimonials', content.testimonialRoutes);
+// Public routes: used by the website, no login needed (they have their own limits)
+app.use('/api/public', require('./routes/public.routes'));
 
 // --- Error handling (must be last) ---
 app.use(notFound);

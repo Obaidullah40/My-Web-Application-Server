@@ -8,8 +8,10 @@ const { round2 } = require('../services/invoiceCalc');
 // Stored (manual) statuses. paid / partially_paid / overdue are calculated
 // from payments, so they can never be set directly.
 const MANUAL_STATUSES = ['draft', 'sent', 'cancelled'];
+const ITEM_TYPES = ['project', 'domain', 'hosting', 'other'];
 const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
 const MAX_ITEMS = 100;
+const MAX_PROJECTS = 20;
 const MAX_AMOUNT = 1e9;
 
 function toNumber(value, label, { min = 0, exclusiveMin = false } = {}) {
@@ -37,6 +39,8 @@ function tooManyDecimals(number, places) {
   return Math.abs(Math.round(number * factor) - number * factor) > 1e-6;
 }
 
+const isGiven = (value) => value !== undefined && value !== null && value !== '';
+
 function toMoneyField(value, label) {
   return value === '' || value === undefined || value === null ? 0 : toNumber(value, label);
 }
@@ -60,6 +64,35 @@ function toText(value, label, maxLength = 2000) {
   return text;
 }
 
+// One or more projects. The first one is the main project of the invoice.
+// "projectId" (a single project) is still accepted.
+function parseProjectIds(body) {
+  let ids;
+  if (body.projectIds !== undefined) {
+    if (!Array.isArray(body.projectIds) || body.projectIds.length === 0) {
+      throw new AppError('Select at least one project', 400);
+    }
+    ids = body.projectIds;
+  } else if (body.projectId !== undefined) {
+    ids = [body.projectId];
+  } else {
+    return undefined;
+  }
+
+  if (ids.length > MAX_PROJECTS) {
+    throw new AppError(`An invoice can cover at most ${MAX_PROJECTS} projects`, 400);
+  }
+
+  const clean = [];
+  for (const id of ids) {
+    if (typeof id !== 'string' || !OBJECT_ID_RE.test(id)) {
+      throw new AppError('Project is not valid', 400);
+    }
+    if (!clean.some((existing) => existing.toLowerCase() === id.toLowerCase())) clean.push(id);
+  }
+  return clean;
+}
+
 function parseItems(items) {
   if (!Array.isArray(items) || items.length === 0) {
     throw new AppError('Add at least one invoice item', 400);
@@ -78,9 +111,34 @@ function parseItems(items) {
     }
     const quantity = toNumber(item.quantity, `${row} quantity`, { min: 0, exclusiveMin: true });
 
-    // Priced in US dollars: the taka rate is calculated from dollar price x exchange rate.
-    const hasUsd = item.usdAmount !== undefined && item.usdAmount !== null && item.usdAmount !== '';
-    if (hasUsd) {
+    let itemType = 'other';
+    if (item.itemType !== undefined) {
+      if (!ITEM_TYPES.includes(item.itemType)) {
+        throw new AppError(`${row} type is not valid`, 400);
+      }
+      itemType = item.itemType;
+    }
+
+    let projectId;
+    if (isGiven(item.projectId)) {
+      if (typeof item.projectId !== 'string' || !OBJECT_ID_RE.test(item.projectId)) {
+        throw new AppError(`${row} project is not valid`, 400);
+      }
+      projectId = item.projectId;
+    }
+
+    const result = { description, itemType, quantity };
+    if (projectId) result.projectId = projectId;
+
+    // Optional extra text under the description (for example the project's technologies).
+    if (isGiven(item.details)) {
+      const details = toText(item.details, `${row} details`, 500);
+      if (details) result.details = details;
+    }
+
+    // Priced in US dollars: the taka rate is calculated from
+    // (dollar price + optional extra charge) x exchange rate.
+    if (isGiven(item.usdAmount)) {
       const usdAmount = toNumber(item.usdAmount, `${row} USD price`, { min: 0, exclusiveMin: true });
       const exchangeRate = toNumber(item.exchangeRate, `${row} exchange rate`, { min: 0, exclusiveMin: true });
       if (tooManyDecimals(usdAmount, 2)) {
@@ -89,10 +147,28 @@ function parseItems(items) {
       if (tooManyDecimals(exchangeRate, 4)) {
         throw new AppError(`${row} exchange rate can have at most 4 decimal places`, 400);
       }
-      return { description, quantity, usdAmount, exchangeRate, rate: round2(usdAmount * exchangeRate) };
+
+      let extraChargeUsd = 0;
+      if (isGiven(item.extraChargeUsd)) {
+        extraChargeUsd = toNumber(item.extraChargeUsd, `${row} extra charge`, { min: 0 });
+        if (tooManyDecimals(extraChargeUsd, 2)) {
+          throw new AppError(`${row} extra charge can have at most 2 decimal places`, 400);
+        }
+      }
+
+      result.usdAmount = usdAmount;
+      result.exchangeRate = exchangeRate;
+      if (extraChargeUsd > 0) result.extraChargeUsd = extraChargeUsd;
+      result.rate = round2((usdAmount + extraChargeUsd) * exchangeRate);
+      return result;
     }
 
-    return { description, quantity, rate: toNumber(item.rate, `${row} rate`, { min: 0 }) };
+    if (isGiven(item.extraChargeUsd)) {
+      throw new AppError(`${row} extra charge needs a USD price`, 400);
+    }
+
+    result.rate = toNumber(item.rate, `${row} rate`, { min: 0 });
+    return result;
   });
 }
 
@@ -100,12 +176,17 @@ function parseItems(items) {
 function parseInvoiceInput(body = {}, { partial = false } = {}) {
   const data = {};
 
-  for (const field of ['clientId', 'projectId']) {
-    if (body[field] === undefined) continue;
-    if (typeof body[field] !== 'string' || !OBJECT_ID_RE.test(body[field])) {
-      throw new AppError(`${field === 'clientId' ? 'Client' : 'Project'} is not valid`, 400);
+  if (body.clientId !== undefined) {
+    if (typeof body.clientId !== 'string' || !OBJECT_ID_RE.test(body.clientId)) {
+      throw new AppError('Client is not valid', 400);
     }
-    data[field] = body[field];
+    data.clientId = body.clientId;
+  }
+
+  const projectIds = parseProjectIds(body);
+  if (projectIds) {
+    data.projectIds = projectIds;
+    data.projectId = projectIds[0]; // the main project
   }
 
   if (body.issueDate !== undefined && !(body.issueDate === '' && !partial)) {
@@ -129,8 +210,23 @@ function parseInvoiceInput(body = {}, { partial = false } = {}) {
 
   for (const field of ['discount', 'additionalCharge', 'tax']) {
     if (body[field] !== undefined) {
-      data[field] = toMoneyField(body[field], field === 'additionalCharge' ? 'Additional charge' : field[0].toUpperCase() + field.slice(1));
+      data[field] = toMoneyField(
+        body[field],
+        field === 'additionalCharge' ? 'Additional charge' : field[0].toUpperCase() + field.slice(1)
+      );
     }
+  }
+
+  // Discount in percent. It applies to the project price only.
+  if (body.discountPercent !== undefined) {
+    const percent = isGiven(body.discountPercent) ? toNumber(body.discountPercent, 'Discount percentage') : 0;
+    if (percent > 100) {
+      throw new AppError('Discount percentage cannot be more than 100', 400);
+    }
+    if (tooManyDecimals(percent, 2)) {
+      throw new AppError('Discount percentage can have at most 2 decimal places', 400);
+    }
+    data.discountPercent = percent;
   }
 
   for (const field of ['notes', 'terms']) {
@@ -148,7 +244,7 @@ function parseInvoiceInput(body = {}, { partial = false } = {}) {
 
   if (!partial) {
     if (!data.clientId) throw new AppError('Client is required', 400);
-    if (!data.projectId) throw new AppError('Project is required', 400);
+    if (!data.projectIds) throw new AppError('Project is required', 400);
     if (!data.items) throw new AppError('Add at least one invoice item', 400);
   }
 
@@ -161,4 +257,4 @@ function checkInvoiceDates(issueDate, dueDate) {
   }
 }
 
-module.exports = { parseInvoiceInput, checkInvoiceDates, MANUAL_STATUSES };
+module.exports = { parseInvoiceInput, checkInvoiceDates, MANUAL_STATUSES, ITEM_TYPES };

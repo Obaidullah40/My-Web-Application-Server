@@ -87,4 +87,61 @@ assert.strictEqual(usdTotals.items[0].usdAmount, undefined);
 assert.strictEqual(usdTotals.total, 27940);
 console.log('PASS  dollar item: 2 x (USD 12 @ 122.5) = 2,940; total 27,940');
 
+// Domain with an extra charge in dollars: (12 + 2) x 122.5 = 1,715
+const domain = calculateInvoiceTotals({
+  items: [{ description: 'Domain', itemType: 'domain', quantity: 1, usdAmount: 12, exchangeRate: 122.5, extraChargeUsd: 2 }],
+});
+assert.strictEqual(domain.items[0].rate, 1715);
+assert.strictEqual(domain.items[0].extraChargeUsd, 2);
+assert.strictEqual(domain.total, 1715);
+console.log('PASS  domain with extra charge: (USD 12 + USD 2) @ 122.5 = 1,715');
+
+// Percentage discount applies to the project price only
+const mixed = [
+  { description: 'Corporate Website', itemType: 'project', quantity: 1, rate: 25000 },
+  { description: 'Domain', itemType: 'domain', quantity: 1, usdAmount: 12, exchangeRate: 122.5, extraChargeUsd: 2 },
+  { description: 'Hosting', itemType: 'hosting', quantity: 1, usdAmount: 40, exchangeRate: 122.5 },
+];
+const withPercent = calculateInvoiceTotals({ items: mixed, discountPercent: 10, discount: 99999 /* ignored */ });
+assert.strictEqual(withPercent.projectSubtotal, 25000);
+assert.strictEqual(withPercent.discount, 2500); // 10% of 25,000 only, not of domain or hosting
+assert.strictEqual(withPercent.subtotal, 25000 + 1715 + 4900);
+assert.strictEqual(withPercent.total, 25000 + 1715 + 4900 - 2500);
+console.log('PASS  10% discount = 2,500 (project price only; domain and hosting not discounted)');
+
+assert.strictEqual(calculateInvoiceTotals({ items: mixed, discountPercent: 7.5 }).discount, 1875);
+assert.strictEqual(calculateInvoiceTotals({ items: mixed, discountPercent: 100 }).discount, 25000);
+assert.strictEqual(calculateInvoiceTotals({ items: mixed, discount: 500 }).discount, 500);
+console.log('PASS  7.5%, 100% and a fixed discount');
+
+assert.throws(() => calculateInvoiceTotals({ items: mixed, discountPercent: 101 }), /between 0 and 100/);
+assert.throws(() => calculateInvoiceTotals({ items: mixed, discountPercent: -1 }), /between 0 and 100/);
+assert.throws(
+  () => calculateInvoiceTotals({ items: [mixed[1], mixed[2]], discountPercent: 10 }),
+  /project price/
+);
+console.log('PASS  bad percentages and a percentage discount without a project item are rejected');
+
+// Two projects on one invoice
+const two = calculateInvoiceTotals({
+  items: [
+    { description: 'Website', itemType: 'project', projectId: 'A', quantity: 1, rate: 30000 },
+    { description: 'App', itemType: 'project', projectId: 'B', quantity: 1, rate: 20000 },
+  ],
+  discountPercent: 10,
+});
+assert.strictEqual(two.discount, 5000);
+assert.strictEqual(two.total, 45000);
+assert.strictEqual(two.items[1].projectId, 'B');
+console.log('PASS  two projects, 10% on both project prices = 5,000');
+
+// Details (for example technologies) are kept on the item
+const withDetails = calculateInvoiceTotals({
+  items: [{ description: 'Corporate Website', itemType: 'project', details: 'Technologies: Next.js, Node.js', quantity: 1, rate: 100 },
+          { description: 'No details', quantity: 1, rate: 5 }],
+});
+assert.strictEqual(withDetails.items[0].details, 'Technologies: Next.js, Node.js');
+assert.strictEqual(withDetails.items[1].details, undefined);
+console.log('PASS  item details are kept (and left out when empty)');
+
 console.log('\nAll invoice calculation tests passed.');

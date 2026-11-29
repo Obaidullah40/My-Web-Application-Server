@@ -114,4 +114,57 @@ rejects(usdItem({ usdAmount: 10.123 }), /2 decimal/, 'USD price with 3 decimals'
 rejects(usdItem({ exchangeRate: 122.12345 }), /4 decimal/, 'exchange rate with 5 decimals');
 rejects(usdItem({ usdAmount: 'abc' }), /number/, 'USD price not a number');
 
+// 9. Several projects, item types, domain charge, percentage discount
+const ID3 = '64b7f0f2a1b2c3d4e5f6071a';
+const multi = parseInvoiceInput({
+  ...valid,
+  discount: 0,
+  discountPercent: '10',
+  projectId: undefined,
+  projectIds: [ID2, ID3, ID2.toUpperCase()], // duplicate is removed
+  items: [
+    { description: 'Website', itemType: 'project', projectId: ID2, quantity: 1, rate: 25000 },
+    { description: 'Domain', itemType: 'domain', projectId: ID3, quantity: 1, usdAmount: 12, exchangeRate: 122.5, extraChargeUsd: '2' },
+  ],
+});
+assert.deepStrictEqual(multi.projectIds, [ID2, ID3]);
+assert.strictEqual(multi.projectId, ID2); // first = main project
+assert.strictEqual(multi.discountPercent, 10);
+assert.strictEqual(multi.items[0].itemType, 'project');
+assert.strictEqual(multi.items[1].extraChargeUsd, 2);
+assert.strictEqual(multi.items[1].rate, 1715);
+console.log('PASS  several projects, item types, domain charge and percentage accepted');
+
+assert.strictEqual(parseInvoiceInput({ ...valid }).projectIds.length, 1);
+assert.strictEqual(parseInvoiceInput({ ...valid }).items[0].itemType, 'other');
+console.log('PASS  a single projectId still works; items default to type other');
+
+rejects({ ...valid, projectIds: [] }, /at least one project/, 'empty project list');
+rejects({ ...valid, projectIds: [ID2, 'abc'] }, /Project is not valid/, 'bad project id in the list');
+rejects({ ...valid, projectIds: 'abc' }, /at least one project/, 'project list not a list');
+rejects({ ...valid, projectIds: Array.from({ length: 21 }, (_, i) => ID2.slice(0, 22) + String(10 + i)) }, /at most 20/, 'too many projects');
+rejects({ ...valid, discountPercent: 101 }, /more than 100/, 'discount over 100 percent');
+rejects({ ...valid, discountPercent: -5 }, /less than 0/, 'negative discount percent');
+rejects({ ...valid, discountPercent: 'abc' }, /number/, 'discount percent not a number');
+rejects({ ...valid, discountPercent: 10.123 }, /2 decimal/, 'discount percent with 3 decimals');
+rejects({ ...valid, items: [{ description: 'x', itemType: 'gift', quantity: 1, rate: 5 }] }, /type is not valid/, 'unknown item type');
+rejects({ ...valid, items: [{ description: 'x', projectId: 'zzz', quantity: 1, rate: 5 }] }, /project is not valid/, 'bad project id on an item');
+rejects({ ...valid, items: [{ description: 'x', quantity: 1, rate: 5, extraChargeUsd: 2 }] }, /needs a USD price/, 'extra charge without USD price');
+rejects(usdItem({ extraChargeUsd: -1 }), /less than 0/, 'negative extra charge');
+rejects(usdItem({ extraChargeUsd: 1.234 }), /2 decimal/, 'extra charge with 3 decimals');
+
+// 10. Item details
+const detailed = parseInvoiceInput({
+  ...valid,
+  items: [
+    { description: 'Website', details: '  Technologies: Next.js, MongoDB  ', quantity: 1, rate: 100 },
+    { description: 'Hosting', details: '', quantity: 1, rate: 5 },
+  ],
+});
+assert.strictEqual(detailed.items[0].details, 'Technologies: Next.js, MongoDB');
+assert.strictEqual(detailed.items[1].details, undefined);
+rejects({ ...valid, items: [{ description: 'x', details: { a: 1 }, quantity: 1, rate: 5 }] }, /Invalid value/, 'details not text');
+rejects({ ...valid, items: [{ description: 'x', details: 'y'.repeat(501), quantity: 1, rate: 5 }] }, /too long/, 'details too long');
+console.log('PASS  item details trimmed, empty ones dropped, bad ones rejected');
+
 console.log('\nAll invoice input tests passed.');

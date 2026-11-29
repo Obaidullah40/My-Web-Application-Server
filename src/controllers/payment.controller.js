@@ -15,18 +15,23 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // Adds invoice number, client and project names to payment records for the screens.
 async function buildRows(payments) {
   const unique = (values) => [...new Set(values.map(String))];
+  const projectIdsOf = (invoice) =>
+    invoice.projectIds && invoice.projectIds.length > 0 ? invoice.projectIds : [invoice.projectId];
 
-  const [invoices, clients, projects] = await Promise.all([
+  const [invoices, clients] = await Promise.all([
     Invoice.find({ _id: { $in: unique(payments.map((p) => p.invoiceId)) } })
-      .select('invoiceNumber currency')
+      .select('invoiceNumber currency projectId projectIds')
       .lean(),
     Client.find({ _id: { $in: unique(payments.map((p) => p.clientId)) } })
       .select('name')
       .lean(),
-    Project.find({ _id: { $in: unique(payments.map((p) => p.projectId)) } })
-      .select('name')
-      .lean(),
   ]);
+
+  const projects = await Project.find({
+    _id: { $in: unique([...payments.map((p) => p.projectId), ...invoices.flatMap(projectIdsOf)]) },
+  })
+    .select('name')
+    .lean();
 
   const invoiceById = new Map(invoices.map((i) => [String(i._id), i]));
   const clientNameById = new Map(clients.map((c) => [String(c._id), c.name]));
@@ -34,6 +39,13 @@ async function buildRows(payments) {
 
   return payments.map((payment) => {
     const invoice = invoiceById.get(String(payment.invoiceId));
+    // An invoice can cover several projects: show all their names.
+    const projectName = invoice
+      ? projectIdsOf(invoice)
+          .map((id) => projectNameById.get(String(id)))
+          .filter(Boolean)
+          .join(', ')
+      : projectNameById.get(String(payment.projectId)) || '';
     return {
       _id: payment._id,
       invoiceId: payment.invoiceId,
@@ -41,7 +53,7 @@ async function buildRows(payments) {
       currency: invoice ? invoice.currency : 'BDT',
       clientId: payment.clientId,
       clientName: clientNameById.get(String(payment.clientId)) || '',
-      projectName: projectNameById.get(String(payment.projectId)) || '',
+      projectName,
       amount: payment.amount,
       paymentDate: payment.paymentDate,
       method: payment.method,

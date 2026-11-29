@@ -21,7 +21,11 @@ function buildInvoiceViews({ invoices, payments, projectNameById = new Map(), no
       _id: invoice._id,
       invoiceNumber: invoice.invoiceNumber,
       projectId: invoice.projectId,
-      projectName: projectNameById.get(String(invoice.projectId)) || '',
+      // An invoice can cover several projects: show all their names.
+      projectName: (invoice.projectIds && invoice.projectIds.length > 0 ? invoice.projectIds : [invoice.projectId])
+        .map((id) => projectNameById.get(String(id)))
+        .filter(Boolean)
+        .join(', '),
       issueDate: invoice.issueDate,
       dueDate: invoice.dueDate,
       currency: invoice.currency,
