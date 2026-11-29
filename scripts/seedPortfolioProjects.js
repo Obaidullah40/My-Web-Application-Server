@@ -10,94 +10,9 @@ const mongoose = require('mongoose');
 const connectDB = require('../src/config/db');
 const PortfolioProject = require('../src/models/PortfolioProject');
 
-const CLIENT = 'AHS Properties & Development Ltd.';
+const { PORTFOLIO_PROJECTS } = require('../src/data/websiteDefaults');
 
-const PROJECTS = [
-  {
-    slug: 'ahs-properties',
-    title: 'AHS Properties',
-    tagline: 'Corporate website for AHS Properties & Development Ltd.',
-    year: '2026',
-    description: 'A corporate website built for AHS Properties & Development Ltd. (edit this text in Admin, Portfolio).',
-    features: [],
-    technologies: [],
-    liveUrl: 'https://ahspdl.com',
-    codeUrl: '',
-    clientName: CLIENT,
-    accent: 'teal',
-    icon: '🏢',
-    sortOrder: 1,
-  },
-  {
-    slug: 'ahs-enterprise',
-    title: 'AHS Enterprise',
-    tagline: 'Website for AHS Enterprise',
-    year: '2026',
-    description: 'A website built for AHS Enterprise, as a separate project for the same client (edit this text in Admin, Portfolio).',
-    features: [],
-    technologies: [],
-    liveUrl: 'https://ahs-groupbd.com',
-    codeUrl: '',
-    clientName: CLIENT,
-    accent: 'indigo',
-    icon: '🏗️',
-    sortOrder: 2,
-  },
-  {
-    slug: 'garilagbe',
-    title: 'GariLagbe',
-    tagline: 'Full-stack car rental and job platform',
-    year: '2025',
-    description:
-      'A full-stack platform where users can browse, book and manage cars, and recruiters can post jobs and track applicants. Built with Firebase authentication, JWT-secured APIs and a responsive interface.',
-    features: [
-      'Browse, book and manage cars',
-      'Recruiters can post jobs and track applicants',
-      'Firebase authentication',
-      'JWT-secured APIs',
-      'Responsive interface',
-    ],
-    technologies: ['React', 'Tailwind CSS', 'DaisyUI', 'Express.js', 'MongoDB', 'Firebase Auth', 'JWT', 'Axios'],
-    liveUrl: 'https://assignment-11-garilagbe.web.app',
-    codeUrl: 'https://github.com/Obaidullah40/GariLagbe-client',
-    clientName: '',
-    accent: 'teal',
-    icon: '🚗',
-    sortOrder: 3,
-  },
-  {
-    slug: 'blood-donation',
-    title: 'Blood Donation',
-    tagline: 'MERN platform connecting donors and recipients',
-    year: '2025',
-    description:
-      'A MERN stack web application that connects blood donors with recipients. Features include dashboards, secure authentication, donation management, blogs and Stripe funding.',
-    features: ['Dashboards', 'Secure authentication', 'Donation management', 'Blogs', 'Stripe funding'],
-    technologies: ['React', 'Tailwind CSS', 'DaisyUI', 'Express.js', 'MongoDB', 'Firebase Auth', 'Stripe Payments'],
-    liveUrl: 'https://blood-donation-91267.web.app/',
-    codeUrl: 'https://github.com/Obaidullah40/blood-donation-client',
-    clientName: '',
-    accent: 'rose',
-    icon: '🩸',
-    sortOrder: 4,
-  },
-  {
-    slug: 'freelance-marketplace',
-    title: 'Freelance Task Marketplace',
-    tagline: 'Post, browse and bid on freelance tasks',
-    year: '2024',
-    description:
-      'A full-stack freelance marketplace where users can post, browse and bid on tasks. It includes authentication, role-based access and full CRUD operations.',
-    features: ['Post, browse and bid on tasks', 'Authentication', 'Role-based access', 'Create, read, update and delete tasks'],
-    technologies: ['React', 'Tailwind CSS', 'DaisyUI', 'Firebase Auth', 'Node.js', 'Express.js', 'MongoDB'],
-    liveUrl: 'https://a10-freelancemarketplace.web.app/',
-    codeUrl: 'https://github.com/Obaidullah40',
-    clientName: '',
-    accent: 'indigo',
-    icon: '💼',
-    sortOrder: 5,
-  },
-];
+const PROJECTS = PORTFOLIO_PROJECTS.map((project, index) => ({ ...project, sortOrder: index + 1 }));
 
 (async () => {
   try {
