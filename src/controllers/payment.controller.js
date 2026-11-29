@@ -7,6 +7,7 @@ const { AppError } = require('../middleware/errorHandler');
 const { round2 } = require('../services/invoiceCalc');
 const { parsePaymentInput, parseReverseInput, METHODS } = require('../validators/paymentInput');
 const { assertCanAddPayment, getPaymentType, buildReversalData } = require('../services/paymentRules');
+const { withInvoiceLock } = require('../services/invoiceLock');
 
 const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -124,23 +125,24 @@ const getPayment = asyncHandler(async (req, res) => {
 const createPayment = asyncHandler(async (req, res) => {
   const data = parsePaymentInput(req.body, { mode: 'create' });
 
-  const invoice = await Invoice.findById(data.invoiceId);
-  if (!invoice) throw new AppError('Invoice not found', 404);
+  // Only one payment or edit per invoice at a time, so the balance check below stays true
+  // until the payment is saved (a double click cannot record the money twice).
+  const payment = await withInvoiceLock(data.invoiceId, async (invoice) => {
+    const existing = await Payment.find({ invoiceId: invoice._id }).select('amount').lean();
+    assertCanAddPayment({
+      invoiceStatus: invoice.status,
+      total: invoice.total,
+      payments: existing,
+      amount: data.amount,
+    });
 
-  const existing = await Payment.find({ invoiceId: invoice._id }).select('amount').lean();
-  assertCanAddPayment({
-    invoiceStatus: invoice.status,
-    total: invoice.total,
-    payments: existing,
-    amount: data.amount,
-  });
-
-  // Client and project always come from the invoice, never from the browser.
-  const payment = await Payment.create({
-    ...data,
-    invoiceId: invoice._id,
-    clientId: invoice.clientId,
-    projectId: invoice.projectId,
+    // Client and project always come from the invoice, never from the browser.
+    return Payment.create({
+      ...data,
+      invoiceId: invoice._id,
+      clientId: invoice.clientId,
+      projectId: invoice.projectId,
+    });
   });
 
   res.status(201).json({ success: true, payment });

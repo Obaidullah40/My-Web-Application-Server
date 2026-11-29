@@ -56,6 +56,8 @@ const invoiceSchema = new mongoose.Schema(
     },
 
     notes: { type: String, trim: true },
+    // Set for a few seconds while a payment or an edit is being saved (see services/invoiceLock.js).
+    paymentLockUntil: { type: Date, default: null },
     terms: { type: String, trim: true },
   },
   { timestamps: true }

@@ -19,6 +19,11 @@ const protect = asyncHandler(async (req, res, next) => {
   if (!user) {
     throw new AppError('This user no longer exists', 401);
   }
+  // Tokens made before the last log out or password change are no longer accepted.
+  // (Tokens from before this check existed have no tv and count as version 0.)
+  if ((decoded.tv || 0) !== (user.tokenVersion || 0)) {
+    throw new AppError('Your session has ended. Please log in again.', 401);
+  }
 
   req.user = user;
   next();
