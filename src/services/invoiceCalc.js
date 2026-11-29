@@ -1,3 +1,5 @@
+const { endOfDhakaDay } = require('../utils/dhakaTime');
+
 // Pure money logic — no database access. All invoice/payment math lives here
 // so it can be tested on its own and reused everywhere.
 
@@ -85,13 +87,12 @@ function calculatePaymentSummary(total, payments = []) {
 function deriveInvoiceStatus({ status, total, totalPaid, dueDate, now = new Date() }) {
   if (status === 'draft' || status === 'cancelled') return status;
 
-  if (totalPaid >= total) return 'paid';
+  // A total of 0 is never "paid" on its own (nothing was received). New invoices cannot
+  // have a 0 total any more, but older saved ones may.
+  if (total > 0 && totalPaid >= total) return 'paid';
 
-  if (dueDate) {
-    const endOfDueDay = new Date(dueDate);
-    endOfDueDay.setHours(23, 59, 59, 999);
-    if (endOfDueDay < now) return 'overdue';
-  }
+  // Overdue once the due day has ended in Bangladesh time (not the server's time zone).
+  if (dueDate && endOfDhakaDay(dueDate) < now) return 'overdue';
 
   if (totalPaid > 0) return 'partially_paid';
 

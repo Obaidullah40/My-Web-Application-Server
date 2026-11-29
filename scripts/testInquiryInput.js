@@ -44,9 +44,9 @@ rejects({ ...good, service: 123 }, /Invalid value/, 'service is a number');
 // hidden "website" field: bots fill it
 assert.strictEqual(isSpam({ ...good, website: 'http://spam.example' }), true);
 assert.strictEqual(isSpam({ ...good, trap: 'bot text' }), true);
-assert.strictEqual(isSpam({ ...good, trap: '' }), false);
-assert.strictEqual(isSpam({ ...good, website: '' }), false);
-assert.strictEqual(isSpam(good), false);
+assert.strictEqual(isSpam({ ...good, trap: '', elapsedMs: 5000 }), false);
+assert.strictEqual(isSpam({ ...good, website: '', elapsedMs: 5000 }), false);
+assert.strictEqual(isSpam({ ...good, elapsedMs: 5000 }), false);
 console.log('PASS  hidden spam field detected');
 
 // too fast: bots send the form at once, people need a few seconds
@@ -54,9 +54,9 @@ assert.strictEqual(spamReason({ ...good, elapsedMs: 500 }), 'sent too fast');
 assert.strictEqual(spamReason({ ...good, elapsedMs: 1999 }), 'sent too fast');
 assert.strictEqual(spamReason({ ...good, elapsedMs: 2000 }), '');
 assert.strictEqual(spamReason({ ...good, elapsedMs: 45000 }), '');
-assert.strictEqual(spamReason(good), '');                          // an older form without timing is not flagged
-assert.strictEqual(spamReason({ ...good, elapsedMs: 'fast' }), '');  // junk values are not flagged
-assert.strictEqual(spamReason({ ...good, elapsedMs: -5 }), '');
+assert.strictEqual(spamReason(good), 'no form timing');                          // posted straight to the API
+assert.strictEqual(spamReason({ ...good, elapsedMs: 'fast' }), 'no form timing');  // junk values are flagged
+assert.strictEqual(spamReason({ ...good, elapsedMs: -5 }), 'no form timing');
 assert.strictEqual(isSpam({ ...good, elapsedMs: 300 }), true);
 console.log('PASS  a form sent in under 2 seconds is flagged; normal timing and missing timing are not');
 

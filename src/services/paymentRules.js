@@ -1,6 +1,7 @@
 // Payment business rules, kept free of database code so they can be tested alone.
 const { AppError } = require('../middleware/errorHandler');
 const { round2, calculatePaymentSummary } = require('./invoiceCalc');
+const { dhakaToday } = require('../utils/dhakaTime');
 
 // A payment can only be added to an invoice that was sent, and never above the balance.
 function assertCanAddPayment({ invoiceStatus, total, payments, amount }) {
@@ -30,7 +31,8 @@ function buildReversalData(original, { note = '', now = new Date() } = {}) {
     clientId: original.clientId,
     projectId: original.projectId,
     amount: -original.amount,
-    paymentDate: now,
+    // Today's date in Bangladesh, stored like a typed date, so it lands in the right day and month.
+    paymentDate: dhakaToday(now),
     method: original.method,
     reference: original.reference,
     note: note || 'Payment reversed',

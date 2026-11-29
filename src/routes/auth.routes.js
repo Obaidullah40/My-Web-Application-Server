@@ -1,6 +1,6 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
-const { login, logout, me } = require('../controllers/auth.controller');
+const { login, logout, me, changePassword } = require('../controllers/auth.controller');
 const { protect } = require('../middleware/auth');
 
 const router = express.Router();
@@ -17,5 +17,7 @@ const loginLimiter = rateLimit({
 router.post('/login', loginLimiter, login);
 router.post('/logout', logout);
 router.get('/me', protect, me);
+// Same strict limit as login, so the current password cannot be guessed here either.
+router.post('/change-password', loginLimiter, protect, changePassword);
 
 module.exports = router;

@@ -21,9 +21,12 @@ function text(value, label, { max, required = false, min = 0 }) {
   return clean;
 }
 
-// Two signals that a bot (not a person) sent the form:
-// 1) a hidden field was filled (older copies of the form had one), 2) the form was sent
-// less than 2 seconds after it was opened. Both are only flags: the message is still kept.
+// Signals that a bot (not a person) sent the form:
+// 1) a hidden field was filled (older copies of the form had one),
+// 2) the form did not say how long it was open (the website's form always does, so the
+//    message was posted straight to the API by a script),
+// 3) the form was sent less than 2 seconds after it was opened.
+// All are only flags: the message is still kept, in the Spam list, and can be marked not spam.
 const MIN_FILL_MS = 2000;
 
 function spamReason(body = {}) {
@@ -31,7 +34,10 @@ function spamReason(body = {}) {
     return 'hidden field was filled';
   }
   const elapsed = body.elapsedMs;
-  if (typeof elapsed === 'number' && Number.isFinite(elapsed) && elapsed >= 0 && elapsed < MIN_FILL_MS) {
+  if (typeof elapsed !== 'number' || !Number.isFinite(elapsed) || elapsed < 0) {
+    return 'no form timing';
+  }
+  if (elapsed < MIN_FILL_MS) {
     return 'sent too fast';
   }
   return '';

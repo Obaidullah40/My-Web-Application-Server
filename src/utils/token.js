@@ -12,11 +12,12 @@ const cookieOptions = {
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
-function signToken(userId) {
+// tv = the user's tokenVersion when the token was made (see models/User.js).
+function signToken(user) {
   if (!jwtSecret) {
     throw new Error('JWT_SECRET is not set in server/.env');
   }
-  return jwt.sign({ id: userId }, jwtSecret, { expiresIn: jwtExpiresIn });
+  return jwt.sign({ id: user._id, tv: user.tokenVersion || 0 }, jwtSecret, { expiresIn: jwtExpiresIn });
 }
 
 function setAuthCookie(res, token) {
