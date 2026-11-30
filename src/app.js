@@ -46,7 +46,9 @@ app.use(
 app.get('/api/health', async (req, res) => {
   try {
     await connectDB();
-    res.json({ success: true, message: 'DevLedger API is running', env: nodeEnv, database: 'connected' });
+    // yourIp: the address the rate limits count for you. It should be your own internet address,
+    // not a hosting address. If it is not, TRUST_PROXY needs a different number (see .env.example).
+    res.json({ success: true, message: 'DevLedger API is running', env: nodeEnv, database: 'connected', yourIp: req.ip });
   } catch (err) {
     res.status(503).json({ success: false, message: 'DevLedger API is running', env: nodeEnv, database: explainDbError(err) });
   }
