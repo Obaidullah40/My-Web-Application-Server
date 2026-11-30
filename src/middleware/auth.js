@@ -15,9 +15,15 @@ const protect = asyncHandler(async (req, res, next) => {
   // Invalid or expired tokens throw an error that errorHandler turns into a 401.
   const decoded = jwt.verify(token, jwtSecret);
 
-  const user = await User.findById(decoded.id);
+  const user = await User.findById(decoded.id).select('+tokenVersion');
   if (!user) {
     throw new AppError('This user no longer exists', 401);
+  }
+
+  // Tokens issued before the last password change are no longer accepted.
+  // (Tokens from before this check existed have no "tv" and count as version 0.)
+  if ((decoded.tv || 0) !== (user.tokenVersion || 0)) {
+    throw new AppError('Your password was changed. Please log in again.', 401);
   }
 
   req.user = user;

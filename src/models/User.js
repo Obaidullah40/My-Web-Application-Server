@@ -18,6 +18,9 @@ const userSchema = new mongoose.Schema(
       select: false, // never returned in queries by default
     },
     role: { type: String, enum: ['admin'], default: 'admin' },
+    // Goes up by one on every password change. Login tokens carry the value they were
+    // issued with, so raising it logs out every device that still has an old token.
+    tokenVersion: { type: Number, default: 0, select: false },
   },
   { timestamps: true }
 );
