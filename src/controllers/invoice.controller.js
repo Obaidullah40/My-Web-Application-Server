@@ -2,6 +2,7 @@ const Invoice = require('../models/Invoice');
 const Client = require('../models/Client');
 const Project = require('../models/Project');
 const Payment = require('../models/Payment');
+const Settings = require('../models/Settings');
 const asyncHandler = require('../utils/asyncHandler');
 const { AppError } = require('../middleware/errorHandler');
 const { parseInvoiceInput, checkInvoiceDates } = require('../validators/invoiceInput');
@@ -182,7 +183,14 @@ const createInvoice = asyncHandler(async (req, res) => {
   // Check the amounts first so a bad request never uses up an invoice number.
   assertPositiveTotal(safeTotals(data).total);
 
-  const invoiceNumber = await generateInvoiceNumber({ date: data.issueDate || new Date() });
+  // Number prefix and default currency come from Settings.
+  const settings = await Settings.findOne({ key: 'main' }).select('invoicePrefix defaultCurrency').lean();
+  if (!data.currency && settings && settings.defaultCurrency) data.currency = settings.defaultCurrency;
+
+  const invoiceNumber = await generateInvoiceNumber({
+    prefix: settings && settings.invoicePrefix,
+    date: data.issueDate || new Date(),
+  });
   const invoice = await Invoice.create({ ...data, invoiceNumber });
 
   res.status(201).json({ success: true, invoice });
