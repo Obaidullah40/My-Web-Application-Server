@@ -107,8 +107,9 @@ assert.deepStrictEqual(all.yearly, [
 console.log('PASS  yearly: 2025 and 2026 totals');
 
 // ---------- A period: Aug - Oct 2026 ----------
-const from = new Date('2026-08-01T00:00:00.000Z');
-const to = new Date('2026-10-31T23:59:59.999Z');
+// Periods are whole days in Bangladesh time (UTC+6), as the reports API sends them.
+const from = new Date('2026-07-31T18:00:00.000Z'); // 1 Aug 00:00 Dhaka
+const to = new Date('2026-10-31T17:59:59.999Z'); // 31 Oct 23:59 Dhaka
 const period = buildReports({ clients, projects, invoices, payments, from, to, now });
 assert.strictEqual(period.totals.invoiced, 8000 + 10000);
 assert.strictEqual(period.totals.received, 10000 + 1000); // 31 Aug and 10 Oct
@@ -119,11 +120,11 @@ assert.strictEqual(client('c1', period).received, 11000);
 assert.strictEqual(client('c1', period).invoiceCount, 1);
 // The unpaid list is always as of today
 assert.strictEqual(period.unpaidInvoices.length, 2);
-assert.strictEqual(period.period.from, '2026-08-01T00:00:00.000Z');
+assert.strictEqual(period.period.from, '2026-07-31T18:00:00.000Z');
 console.log('PASS  period filter: invoices by issue date, payments by payment date, unpaid list as of today');
 
 // The last day of the period counts in full
-const lastDay = buildReports({ clients, projects, invoices, payments, from: new Date('2026-08-31T00:00:00Z'), to: new Date('2026-08-31T23:59:59.999Z'), now });
+const lastDay = buildReports({ clients, projects, invoices, payments, from: new Date('2026-08-30T18:00:00Z'), to: new Date('2026-08-31T17:59:59.999Z'), now });
 assert.strictEqual(lastDay.totals.received, 10000);
 console.log('PASS  a one-day period includes that whole day');
 

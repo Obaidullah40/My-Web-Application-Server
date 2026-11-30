@@ -15,13 +15,14 @@ const { round2 } = require('./invoiceCalc');
 const { buildInvoiceViews } = require('./invoiceReport');
 const { projectShare } = require('./projectAllocation');
 const { getInvoiceProjectIds } = require('./invoiceProjects');
+const { dhakaParts, endOfDhakaDay } = require('../utils/dhakaTime');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// "2026-07" (UTC, so the date the admin typed is the month that counts)
+// "2026-07", the month in Bangladesh time (same as the dashboard).
 const monthKey = (date) => {
-  const d = new Date(date);
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+  const { year, month } = dhakaParts(date);
+  return `${year}-${String(month).padStart(2, '0')}`;
 };
 
 function inPeriod(date, from, to) {
@@ -50,8 +51,7 @@ function monthRange(firstKey, lastKey) {
 
 function daysOverdue(dueDate, now) {
   if (!dueDate) return 0;
-  const endOfDueDay = new Date(dueDate);
-  endOfDueDay.setHours(23, 59, 59, 999);
+  const endOfDueDay = endOfDhakaDay(dueDate);
   return Math.max(0, Math.ceil((now.getTime() - endOfDueDay.getTime()) / DAY_MS));
 }
 

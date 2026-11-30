@@ -21,9 +21,12 @@ function text(value, label, { max, required = false, min = 0 }) {
   return clean;
 }
 
-// Two signals that a bot (not a person) sent the form:
-// 1) a hidden field was filled (older copies of the form had one), 2) the form was sent
-// less than 2 seconds after it was opened. Both are only flags: the message is still kept.
+// Signals that a bot (not a person) sent the form:
+// 1) a hidden field was filled (older copies of the form had one),
+// 2) the form did not say how long it was open (the website's form always does, so the
+//    message was posted straight to the API by a script),
+// 3) the form was sent less than 2 seconds after it was opened.
+// All are only flags: the message is still kept, in the Spam list, and can be marked not spam.
 const MIN_FILL_MS = 2000;
 
 function spamReason(body = {}) {
@@ -31,7 +34,10 @@ function spamReason(body = {}) {
     return 'hidden field was filled';
   }
   const elapsed = body.elapsedMs;
-  if (typeof elapsed === 'number' && Number.isFinite(elapsed) && elapsed >= 0 && elapsed < MIN_FILL_MS) {
+  if (typeof elapsed !== 'number' || !Number.isFinite(elapsed) || elapsed < 0) {
+    return 'no form timing';
+  }
+  if (elapsed < MIN_FILL_MS) {
     return 'sent too fast';
   }
   return '';
@@ -64,11 +70,22 @@ function parseInquiryInput(body = {}) {
   const subject = text(body.subject, 'Subject', { max: 150 });
   const service = text(body.service, 'Service', { max: 100 });
   const budget = text(body.budget, 'Budget', { max: 50 });
+  const timeline = text(body.timeline, 'Timeline', { max: 50 });
   if (subject) data.subject = subject;
   if (service) data.service = service;
   if (budget) data.budget = budget;
+  if (timeline) data.timeline = timeline;
 
   return data;
+}
+
+// Which form the message came from. Only known names are accepted; anything else is the
+// normal contact form, so a visitor can never write their own value here.
+const SOURCES = { contact: 'website', quote: 'quote page' };
+
+function inquirySource(body = {}) {
+  const form = body.form;
+  return typeof form === 'string' && Object.prototype.hasOwnProperty.call(SOURCES, form) ? SOURCES[form] : SOURCES.contact;
 }
 
 // The admin can change the status and the read and important flags only.
@@ -92,4 +109,4 @@ function parseInquiryUpdate(body = {}) {
   return data;
 }
 
-module.exports = { parseInquiryInput, parseInquiryUpdate, isSpam, spamReason, INQUIRY_STATUSES: STATUSES };
+module.exports = { parseInquiryInput, inquirySource, parseInquiryUpdate, isSpam, spamReason, INQUIRY_STATUSES: STATUSES };

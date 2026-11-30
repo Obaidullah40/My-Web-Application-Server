@@ -2,23 +2,26 @@
 // No database code here, so it can be tested on its own.
 // Money assumes one currency for now (multiple currencies come later).
 const { round2 } = require('./invoiceCalc');
+const { dhakaParts } = require('../utils/dhakaTime');
 const { buildInvoiceViews, buildSummary } = require('./invoiceReport');
 const { getPaymentType } = require('./paymentRules');
 
 const RECENT_LIMIT = 5;
 const MONTHS_SHOWN = 12;
 
-// "2026-07" (UTC, so the date the admin typed is the month that counts)
+// "2026-07", the month in Bangladesh time. A typed date (midnight UTC) stays on its own day.
 const monthKey = (date) => {
-  const d = new Date(date);
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+  const { year, month } = dhakaParts(date);
+  return `${year}-${String(month).padStart(2, '0')}`;
 };
 
-// The last `count` months ending with the month of `now`, oldest first.
+// The last `count` months ending with the current month in Bangladesh, oldest first.
 function lastMonths(now, count) {
+  const { year, month } = dhakaParts(now);
   const months = [];
   for (let i = count - 1; i >= 0; i -= 1) {
-    months.push(monthKey(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1))));
+    const d = new Date(Date.UTC(year, month - 1 - i, 1));
+    months.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
   }
   return months;
 }

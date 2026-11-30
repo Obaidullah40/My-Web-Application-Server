@@ -1,7 +1,7 @@
 // Run: node scripts/testInquiryInput.js
 // Tests the checks on messages from the public contact form. No database needed.
 const assert = require('assert');
-const { parseInquiryInput, parseInquiryUpdate, isSpam, spamReason } = require('../src/validators/inquiryInput');
+const { parseInquiryInput, parseInquiryUpdate, isSpam, spamReason, inquirySource } = require('../src/validators/inquiryInput');
 
 const good = {
   name: '  Rahim Uddin ',
@@ -41,12 +41,29 @@ rejects({ ...good, name: { a: 1 } }, /Invalid value/, 'name is an object');
 rejects({ ...good, message: ['x'] }, /Invalid value/, 'message is a list');
 rejects({ ...good, service: 123 }, /Invalid value/, 'service is a number');
 
+// quote page: budget and timeline are kept, and checked like other text
+const quote = parseInquiryInput({ ...good, budget: ' $300 - $1,000 ', timeline: 'Within 1 month' });
+assert.strictEqual(quote.budget, '$300 - $1,000');
+assert.strictEqual(quote.timeline, 'Within 1 month');
+assert.strictEqual(parseInquiryInput(good).timeline, undefined);
+rejects({ ...good, timeline: 'x'.repeat(51) }, /too long/, 'timeline too long');
+rejects({ ...good, budget: { min: 1 } }, /Invalid value/, 'budget is an object');
+console.log('PASS  budget and timeline from the quote page are kept');
+
+assert.strictEqual(inquirySource({ form: 'quote' }), 'quote page');
+assert.strictEqual(inquirySource({ form: 'contact' }), 'website');
+assert.strictEqual(inquirySource({}), 'website');
+assert.strictEqual(inquirySource({ form: 'admin' }), 'website');
+assert.strictEqual(inquirySource({ form: ['quote'] }), 'website');
+assert.strictEqual(inquirySource({ form: 'constructor' }), 'website');
+console.log('PASS  source is only ever website or quote page');
+
 // hidden "website" field: bots fill it
 assert.strictEqual(isSpam({ ...good, website: 'http://spam.example' }), true);
 assert.strictEqual(isSpam({ ...good, trap: 'bot text' }), true);
-assert.strictEqual(isSpam({ ...good, trap: '' }), false);
-assert.strictEqual(isSpam({ ...good, website: '' }), false);
-assert.strictEqual(isSpam(good), false);
+assert.strictEqual(isSpam({ ...good, trap: '', elapsedMs: 5000 }), false);
+assert.strictEqual(isSpam({ ...good, website: '', elapsedMs: 5000 }), false);
+assert.strictEqual(isSpam({ ...good, elapsedMs: 5000 }), false);
 console.log('PASS  hidden spam field detected');
 
 // too fast: bots send the form at once, people need a few seconds
@@ -54,9 +71,9 @@ assert.strictEqual(spamReason({ ...good, elapsedMs: 500 }), 'sent too fast');
 assert.strictEqual(spamReason({ ...good, elapsedMs: 1999 }), 'sent too fast');
 assert.strictEqual(spamReason({ ...good, elapsedMs: 2000 }), '');
 assert.strictEqual(spamReason({ ...good, elapsedMs: 45000 }), '');
-assert.strictEqual(spamReason(good), '');                          // an older form without timing is not flagged
-assert.strictEqual(spamReason({ ...good, elapsedMs: 'fast' }), '');  // junk values are not flagged
-assert.strictEqual(spamReason({ ...good, elapsedMs: -5 }), '');
+assert.strictEqual(spamReason(good), 'no form timing');                          // posted straight to the API
+assert.strictEqual(spamReason({ ...good, elapsedMs: 'fast' }), 'no form timing');  // junk values are flagged
+assert.strictEqual(spamReason({ ...good, elapsedMs: -5 }), 'no form timing');
 assert.strictEqual(isSpam({ ...good, elapsedMs: 300 }), true);
 console.log('PASS  a form sent in under 2 seconds is flagged; normal timing and missing timing are not');
 

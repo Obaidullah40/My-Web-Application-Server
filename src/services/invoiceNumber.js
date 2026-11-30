@@ -1,10 +1,11 @@
 const Counter = require('../models/Counter');
 const Invoice = require('../models/Invoice');
 const { AppError } = require('../middleware/errorHandler');
+const { dhakaParts } = require('../utils/dhakaTime');
 
 // Invoice numbers are "<prefix><number>", for example INV-2026-001.
 // The prefix comes from Settings. "{YYYY}" in the prefix is replaced by the year
-// of the invoice date, so "INV-{YYYY}-" starts again at 001 every new year.
+// of the invoice date in Bangladesh time, so "INV-{YYYY}-" starts again at 001 every new year.
 //
 // Every resolved prefix has its own counter (e.g. _id "invoice:INV-2026-").
 // The database increments it atomically, so two requests at the same time can
@@ -19,7 +20,7 @@ const MAX_SKIPS = 1000;
 
 function resolvePrefix(template, date = new Date()) {
   const prefix = template || DEFAULT_PREFIX;
-  return prefix.replace(/\{YYYY\}/g, String(new Date(date).getUTCFullYear()));
+  return prefix.replace(/\{YYYY\}/g, String(dhakaParts(date).year));
 }
 
 function formatInvoiceNumber(resolvedPrefix, seq) {

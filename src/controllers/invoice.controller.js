@@ -10,6 +10,7 @@ const { calculateInvoiceTotals, calculatePaymentSummary } = require('../services
 const { generateInvoiceNumber } = require('../services/invoiceNumber');
 const { buildInvoiceViews, buildPaymentViews } = require('../services/invoiceReport');
 const { normalizeItemProjects, getInvoiceProjectIds, sameIds } = require('../services/invoiceProjects');
+const { withInvoiceLock } = require('../services/invoiceLock');
 
 const ALL_STATUSES = ['draft', 'sent', 'unpaid', 'partially_paid', 'paid', 'overdue', 'cancelled'];
 const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
@@ -23,6 +24,13 @@ function safeTotals(values) {
     return calculateInvoiceTotals(values);
   } catch (err) {
     throw new AppError(err.message, 400);
+  }
+}
+
+// An invoice for 0 would show as "paid" with nothing received, so it is not allowed.
+function assertPositiveTotal(total) {
+  if (!(total > 0)) {
+    throw new AppError('The invoice total must be more than 0', 400);
   }
 }
 
@@ -173,7 +181,7 @@ const createInvoice = asyncHandler(async (req, res) => {
   data.items = normalizeItemProjects(data.items, data.projectIds);
 
   // Check the amounts first so a bad request never uses up an invoice number.
-  safeTotals(data);
+  assertPositiveTotal(safeTotals(data).total);
 
   // Number prefix and default currency come from Settings.
   const settings = await Settings.findOne({ key: 'main' }).select('invoicePrefix defaultCurrency').lean();
@@ -192,61 +200,65 @@ const createInvoice = asyncHandler(async (req, res) => {
 const updateInvoice = asyncHandler(async (req, res) => {
   const data = parseInvoiceInput(req.body, { partial: true });
 
-  const invoice = await Invoice.findById(req.params.id);
-  if (!invoice) throw new AppError('Invoice not found', 404);
-  if (invoice.status === 'cancelled') {
-    throw new AppError('A cancelled invoice cannot be changed', 409);
-  }
-
-  const payments = await Payment.find({ invoiceId: invoice._id }).select('amount').lean();
-  const hasPayments = payments.length > 0;
-
-  if (hasPayments && data.status === 'draft') {
-    throw new AppError('An invoice with payments cannot go back to draft', 409);
-  }
-  const { totalPaid: currentPaid } = calculatePaymentSummary(invoice.total, payments);
-  if (data.status === 'cancelled' && currentPaid > 0) {
-    throw new AppError('An invoice with money received cannot be cancelled. Reverse the payments first.', 409);
-  }
-
-  const currentProjectIds = getInvoiceProjectIds(invoice);
-  const nextProjectIds = data.projectIds || currentProjectIds;
-  const clientChanged = data.clientId && String(invoice.clientId) !== data.clientId;
-  const projectsChanged = !sameIds(nextProjectIds, currentProjectIds);
-
-  if (clientChanged || projectsChanged) {
-    if (hasPayments) {
-      throw new AppError('An invoice with payments cannot be moved to another client or project', 409);
+  // One change per invoice at a time, so a payment saved at the same moment cannot slip
+  // past the "total is not lower than the amount paid" check below.
+  const invoice = await withInvoiceLock(req.params.id, async (invoice) => {
+    if (invoice.status === 'cancelled') {
+      throw new AppError('A cancelled invoice cannot be changed', 409);
     }
-    await ensureClientAndProjects(data.clientId || invoice.clientId, nextProjectIds);
-  }
 
-  // Keep the project list and the item-to-project links consistent.
-  // (This also upgrades older single-project invoices.)
-  data.projectIds = nextProjectIds;
-  data.projectId = nextProjectIds[0];
-  data.items = normalizeItemProjects(data.items || plainItems(invoice.items), nextProjectIds);
+    const payments = await Payment.find({ invoiceId: invoice._id }).select('amount').lean();
+    const hasPayments = payments.length > 0;
 
-  invoice.set(data);
-  checkInvoiceDates(invoice.issueDate, invoice.dueDate);
+    if (hasPayments && data.status === 'draft') {
+      throw new AppError('An invoice with payments cannot go back to draft', 409);
+    }
+    const { totalPaid: currentPaid } = calculatePaymentSummary(invoice.total, payments);
+    if (data.status === 'cancelled' && currentPaid > 0) {
+      throw new AppError('An invoice with money received cannot be cancelled. Reverse the payments first.', 409);
+    }
 
-  // Never let the total drop below what has already been paid.
-  const totals = safeTotals({
-    items: plainItems(invoice.items),
-    discount: invoice.discount,
-    discountPercent: invoice.discountPercent,
-    additionalCharge: invoice.additionalCharge,
-    tax: invoice.tax,
+    const currentProjectIds = getInvoiceProjectIds(invoice);
+    const nextProjectIds = data.projectIds || currentProjectIds;
+    const clientChanged = data.clientId && String(invoice.clientId) !== data.clientId;
+    const projectsChanged = !sameIds(nextProjectIds, currentProjectIds);
+
+    if (clientChanged || projectsChanged) {
+      if (hasPayments) {
+        throw new AppError('An invoice with payments cannot be moved to another client or project', 409);
+      }
+      await ensureClientAndProjects(data.clientId || invoice.clientId, nextProjectIds);
+    }
+
+    // Keep the project list and the item-to-project links consistent.
+    // (This also upgrades older single-project invoices.)
+    data.projectIds = nextProjectIds;
+    data.projectId = nextProjectIds[0];
+    data.items = normalizeItemProjects(data.items || plainItems(invoice.items), nextProjectIds);
+
+    invoice.set(data);
+    checkInvoiceDates(invoice.issueDate, invoice.dueDate);
+
+    // Never let the total drop below what has already been paid.
+    const totals = safeTotals({
+      items: plainItems(invoice.items),
+      discount: invoice.discount,
+      discountPercent: invoice.discountPercent,
+      additionalCharge: invoice.additionalCharge,
+      tax: invoice.tax,
+    });
+    const { totalPaid } = calculatePaymentSummary(totals.total, payments);
+    assertPositiveTotal(totals.total);
+    if (totals.total < totalPaid) {
+      throw new AppError(
+        `The total (${totals.total}) cannot be lower than the amount already paid (${totalPaid})`,
+        409
+      );
+    }
+
+    await invoice.save();
+    return invoice;
   });
-  const { totalPaid } = calculatePaymentSummary(totals.total, payments);
-  if (totals.total < totalPaid) {
-    throw new AppError(
-      `The total (${totals.total}) cannot be lower than the amount already paid (${totalPaid})`,
-      409
-    );
-  }
-
-  await invoice.save();
   res.json({ success: true, invoice });
 });
 

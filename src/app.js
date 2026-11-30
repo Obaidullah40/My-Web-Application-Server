@@ -7,6 +7,7 @@ const rateLimit = require('express-rate-limit');
 
 const { clientOrigin, nodeEnv, trustProxy } = require('./config/env');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
+const { connectDB, ensureDB, explainDbError } = require('./config/db');
 
 const app = express();
 
@@ -41,9 +42,18 @@ app.use(
 );
 
 // --- Health check ---
-app.get('/api/health', (req, res) => {
-  res.json({ success: true, message: 'DevLedger API is running', env: nodeEnv });
+// Open /api/health in a browser to see whether the API and its database work.
+app.get('/api/health', async (req, res) => {
+  try {
+    await connectDB();
+    res.json({ success: true, message: 'DevLedger API is running', env: nodeEnv, database: 'connected' });
+  } catch (err) {
+    res.status(503).json({ success: false, message: 'DevLedger API is running', env: nodeEnv, database: explainDbError(err) });
+  }
 });
+
+// Every other API route needs the database
+app.use('/api', ensureDB);
 
 // --- API routes ---
 app.use('/api/auth', require('./routes/auth.routes'));
@@ -57,6 +67,7 @@ app.use('/api/reports', require('./routes/report.routes'));
 app.use('/api/inquiries', require('./routes/inquiry.routes'));
 app.use('/api/profile', require('./routes/profile.routes'));
 app.use('/api/portfolio-projects', require('./routes/portfolioProject.routes'));
+app.use('/api/posts', require('./routes/post.routes'));
 app.use('/api/uploads', require('./routes/upload.routes'));
 const content = require('./routes/content.routes');
 app.use('/api/skills', content.skillRoutes);
