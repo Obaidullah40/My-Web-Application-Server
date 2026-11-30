@@ -15,7 +15,8 @@ const signUpload = asyncHandler(async (req, res) => {
   }
 
   const timestamp = Math.floor(Date.now() / 1000);
-  const { params, signature } = buildUploadSignature({ apiSecret, timestamp });
+  const kind = req.body && typeof req.body.kind === 'string' ? req.body.kind : 'portfolio';
+  const { params, signature } = buildUploadSignature({ apiSecret, timestamp, kind });
 
   res.json({
     success: true,
