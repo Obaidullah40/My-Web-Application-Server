@@ -1,12 +1,18 @@
 const Inquiry = require('../models/Inquiry');
 const asyncHandler = require('../utils/asyncHandler');
 const { AppError } = require('../middleware/errorHandler');
-const { parseInquiryInput, parseInquiryUpdate, spamReason, INQUIRY_STATUSES } = require('../validators/inquiryInput');
+const { parseInquiryInput, parseInquiryUpdate, spamReason, inquirySource, INQUIRY_STATUSES } = require('../validators/inquiryInput');
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// The same message from the same person within this time is a double click or a resend:
+// it is not saved twice.
+const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
+
 // POST /api/public/inquiries  (public, no login)
+// Used by the contact form ({ form: 'contact' }) and the Hire me page ({ form: 'quote' }).
 const createInquiry = asyncHandler(async (req, res) => {
+  const source = inquirySource(req.body);
   // Looks like a bot. Keep the message but flag it as spam, so a real person is never lost
   // (the admin can mark it as not spam).
   const reason = spamReason(req.body);
@@ -14,7 +20,7 @@ const createInquiry = asyncHandler(async (req, res) => {
     // eslint-disable-next-line no-console
     console.warn(`[inquiry] saved as spam (${reason})`);
     try {
-      await Inquiry.create({ ...parseInquiryInput(req.body), source: 'website', isSpam: true, isRead: true });
+      await Inquiry.create({ ...parseInquiryInput(req.body), source, isSpam: true, isRead: true });
     } catch (err) {
       // not even a valid message: nothing to keep
     }
@@ -22,11 +28,18 @@ const createInquiry = asyncHandler(async (req, res) => {
   }
 
   const data = parseInquiryInput(req.body);
-  await Inquiry.create({ ...data, source: 'website' });
+  const duplicate = await Inquiry.exists({
+    message: data.message,
+    ...(data.email ? { email: data.email.toLowerCase() } : { phone: data.phone }),
+    createdAt: { $gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
+  });
+  if (!duplicate) {
+    await Inquiry.create({ ...data, source });
+  }
   return res.status(201).json({ success: true, message: 'Thank you! Your message was sent.' });
 });
 
-// GET /api/inquiries?status=&unread=true&important=true&search=&page=&limit=
+// GET /api/inquiries?status=&unread=true&important=true&source=quote&search=&page=&limit=
 const listInquiries = asyncHandler(async (req, res) => {
   const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
@@ -38,9 +51,10 @@ const listInquiries = asyncHandler(async (req, res) => {
   }
   if (req.query.unread === 'true') filter.isRead = false;
   if (req.query.important === 'true') filter.isImportant = true;
+  if (req.query.source === 'quote') filter.source = 'quote page';
   if (typeof req.query.search === 'string' && req.query.search.trim()) {
     const regex = new RegExp(escapeRegex(req.query.search.trim()), 'i');
-    filter.$or = [{ name: regex }, { email: regex }, { message: regex }, { service: regex }];
+    filter.$or = [{ name: regex }, { email: regex }, { message: regex }, { service: regex }, { budget: regex }];
   }
 
   const [inquiries, total, counts] = await Promise.all([

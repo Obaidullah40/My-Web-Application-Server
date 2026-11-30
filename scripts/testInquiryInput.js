@@ -1,7 +1,7 @@
 // Run: node scripts/testInquiryInput.js
 // Tests the checks on messages from the public contact form. No database needed.
 const assert = require('assert');
-const { parseInquiryInput, parseInquiryUpdate, isSpam, spamReason } = require('../src/validators/inquiryInput');
+const { parseInquiryInput, parseInquiryUpdate, isSpam, spamReason, inquirySource } = require('../src/validators/inquiryInput');
 
 const good = {
   name: '  Rahim Uddin ',
@@ -40,6 +40,23 @@ rejects({ name: 'A', message: 'Hello there' }, /email address or a phone/, 'no w
 rejects({ ...good, name: { a: 1 } }, /Invalid value/, 'name is an object');
 rejects({ ...good, message: ['x'] }, /Invalid value/, 'message is a list');
 rejects({ ...good, service: 123 }, /Invalid value/, 'service is a number');
+
+// quote page: budget and timeline are kept, and checked like other text
+const quote = parseInquiryInput({ ...good, budget: ' $300 - $1,000 ', timeline: 'Within 1 month' });
+assert.strictEqual(quote.budget, '$300 - $1,000');
+assert.strictEqual(quote.timeline, 'Within 1 month');
+assert.strictEqual(parseInquiryInput(good).timeline, undefined);
+rejects({ ...good, timeline: 'x'.repeat(51) }, /too long/, 'timeline too long');
+rejects({ ...good, budget: { min: 1 } }, /Invalid value/, 'budget is an object');
+console.log('PASS  budget and timeline from the quote page are kept');
+
+assert.strictEqual(inquirySource({ form: 'quote' }), 'quote page');
+assert.strictEqual(inquirySource({ form: 'contact' }), 'website');
+assert.strictEqual(inquirySource({}), 'website');
+assert.strictEqual(inquirySource({ form: 'admin' }), 'website');
+assert.strictEqual(inquirySource({ form: ['quote'] }), 'website');
+assert.strictEqual(inquirySource({ form: 'constructor' }), 'website');
+console.log('PASS  source is only ever website or quote page');
 
 // hidden "website" field: bots fill it
 assert.strictEqual(isSpam({ ...good, website: 'http://spam.example' }), true);

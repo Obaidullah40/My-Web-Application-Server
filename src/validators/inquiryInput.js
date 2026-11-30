@@ -70,11 +70,22 @@ function parseInquiryInput(body = {}) {
   const subject = text(body.subject, 'Subject', { max: 150 });
   const service = text(body.service, 'Service', { max: 100 });
   const budget = text(body.budget, 'Budget', { max: 50 });
+  const timeline = text(body.timeline, 'Timeline', { max: 50 });
   if (subject) data.subject = subject;
   if (service) data.service = service;
   if (budget) data.budget = budget;
+  if (timeline) data.timeline = timeline;
 
   return data;
+}
+
+// Which form the message came from. Only known names are accepted; anything else is the
+// normal contact form, so a visitor can never write their own value here.
+const SOURCES = { contact: 'website', quote: 'quote page' };
+
+function inquirySource(body = {}) {
+  const form = body.form;
+  return typeof form === 'string' && Object.prototype.hasOwnProperty.call(SOURCES, form) ? SOURCES[form] : SOURCES.contact;
 }
 
 // The admin can change the status and the read and important flags only.
@@ -98,4 +109,4 @@ function parseInquiryUpdate(body = {}) {
   return data;
 }
 
-module.exports = { parseInquiryInput, parseInquiryUpdate, isSpam, spamReason, INQUIRY_STATUSES: STATUSES };
+module.exports = { parseInquiryInput, inquirySource, parseInquiryUpdate, isSpam, spamReason, INQUIRY_STATUSES: STATUSES };
