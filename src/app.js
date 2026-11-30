@@ -53,6 +53,7 @@ app.use('/api/invoices', require('./routes/invoice.routes'));
 app.use('/api/payments', require('./routes/payment.routes'));
 app.use('/api/settings', require('./routes/settings.routes'));
 app.use('/api/dashboard', require('./routes/dashboard.routes'));
+app.use('/api/reports', require('./routes/report.routes'));
 app.use('/api/inquiries', require('./routes/inquiry.routes'));
 app.use('/api/profile', require('./routes/profile.routes'));
 app.use('/api/portfolio-projects', require('./routes/portfolioProject.routes'));

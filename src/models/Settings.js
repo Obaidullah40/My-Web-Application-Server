@@ -1,8 +1,7 @@
 const mongoose = require('mongoose');
 
 // One single document holds all settings (key is always "main").
-// Business details printed on invoices live here. Website settings and
-// invoice defaults can be added to this same document later.
+// Business details printed on invoices and the invoice defaults live here.
 const settingsSchema = new mongoose.Schema(
   {
     key: { type: String, default: 'main', unique: true },
@@ -20,6 +19,16 @@ const settingsSchema = new mongoose.Schema(
 
     paymentInstructions: { type: String, trim: true, default: '' },
     footerText: { type: String, trim: true, default: '' },
+
+    // Invoice defaults. The "next number" itself lives in the Counter collection
+    // (see services/invoiceNumber.js) so it can be incremented safely.
+    // Empty prefix = the default "INV-{YYYY}-". {YYYY} becomes the invoice year.
+    invoicePrefix: { type: String, trim: true, default: '' },
+    defaultCurrency: { type: String, trim: true, uppercase: true, default: '' },
+    defaultTerms: { type: String, trim: true, default: '' },
+    defaultNotes: { type: String, trim: true, default: '' },
+    // Due date = issue date + this many days. null = no default due date.
+    defaultDueDays: { type: Number, min: 0, max: 365, default: null },
   },
   { timestamps: true }
 );
