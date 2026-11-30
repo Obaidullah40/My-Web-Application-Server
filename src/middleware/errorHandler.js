@@ -36,7 +36,8 @@ function normalizeError(err) {
 function errorHandler(err, req, res, next) {
   const error = normalizeError(err);
   const statusCode = error.statusCode || 500;
-  const isProd = process.env.NODE_ENV === 'production';
+  // Required here (not at the top) so this file still loads in scripts without a .env
+  const { isProduction: isProd } = require('../config/env');
 
   if (!error.isOperational && !isProd) {
     // eslint-disable-next-line no-console

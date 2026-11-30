@@ -1,6 +1,16 @@
 require('dotenv').config();
 
-const isProduction = process.env.NODE_ENV === 'production';
+// Hosting services set one of these. A server running there is live on the internet, so it
+// always gets the production rules (secure cookies, no error details, strict settings),
+// even if NODE_ENV was left on "development" by mistake.
+const HOSTING_MARKERS = ['VERCEL', 'RENDER', 'RAILWAY_ENVIRONMENT', 'FLY_APP_NAME'];
+const onHosting = HOSTING_MARKERS.some((name) => Boolean(process.env[name]));
+const isProduction = process.env.NODE_ENV === 'production' || (onHosting && process.env.NODE_ENV !== 'test');
+
+if (isProduction && process.env.NODE_ENV !== 'production') {
+  // eslint-disable-next-line no-console
+  console.warn('[env] Running on a hosting service with NODE_ENV not set to production. Using production settings anyway.');
+}
 
 // In production a missing value stops the server at once, instead of failing later
 // (for example every login crashing because JWT_SECRET is empty).
@@ -41,7 +51,8 @@ function trustProxy() {
 }
 
 module.exports = {
-  nodeEnv: process.env.NODE_ENV || 'development',
+  nodeEnv: isProduction ? 'production' : process.env.NODE_ENV || 'development',
+  isProduction,
   port: process.env.PORT || 5000,
   mongodbUri: required('MONGODB_URI'),
   jwtSecret: jwtSecret(),

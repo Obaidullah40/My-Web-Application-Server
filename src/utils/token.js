@@ -1,11 +1,11 @@
 const jwt = require('jsonwebtoken');
-const { jwtSecret, jwtExpiresIn, cookieName, nodeEnv } = require('../config/env');
+const { jwtSecret, jwtExpiresIn, cookieName, isProduction } = require('../config/env');
 
 // httpOnly: JavaScript in the browser can never read this cookie.
 // secure: only sent over HTTPS in production.
 const cookieOptions = {
   httpOnly: true,
-  secure: nodeEnv === 'production',
+  secure: isProduction,
   sameSite: 'lax',
   path: '/',
 };
