@@ -56,6 +56,7 @@ app.use('/api/dashboard', require('./routes/dashboard.routes'));
 app.use('/api/inquiries', require('./routes/inquiry.routes'));
 app.use('/api/profile', require('./routes/profile.routes'));
 app.use('/api/portfolio-projects', require('./routes/portfolioProject.routes'));
+app.use('/api/posts', require('./routes/post.routes'));
 app.use('/api/uploads', require('./routes/upload.routes'));
 const content = require('./routes/content.routes');
 app.use('/api/skills', content.skillRoutes);

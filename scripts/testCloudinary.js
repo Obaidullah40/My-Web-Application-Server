@@ -31,6 +31,11 @@ assert.strictEqual(upload.signature.length, 40);
 assert.ok(!JSON.stringify(upload).includes('topsecret'));
 console.log('PASS  upload settings are fixed (folder, picture formats only) and the secret is not in the result');
 
+assert.strictEqual(buildUploadSignature({ apiSecret: 's', timestamp: 1, kind: 'blog' }).params.folder, 'devledger/blog');
+assert.strictEqual(buildUploadSignature({ apiSecret: 's', timestamp: 1, kind: '../evil' }).params.folder, 'devledger/portfolio');
+assert.strictEqual(buildUploadSignature({ apiSecret: 's', timestamp: 1, kind: '__proto__' }).params.folder, 'devledger/portfolio');
+console.log('PASS  blog pictures get their own folder; unknown folder names fall back to the portfolio folder');
+
 const url = 'https://res.cloudinary.com/mycloud/image/upload/v1700000000/devledger/portfolio/abc123.png';
 assert.strictEqual(isCloudinaryImageUrl(url, 'mycloud'), true);
 assert.strictEqual(isCloudinaryImageUrl(url, 'othercloud'), false);

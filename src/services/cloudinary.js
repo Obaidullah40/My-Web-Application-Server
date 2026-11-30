@@ -4,6 +4,8 @@
 const crypto = require('crypto');
 
 const UPLOAD_FOLDER = 'devledger/portfolio';
+// Each kind of picture has its own folder. Only these names are accepted.
+const UPLOAD_FOLDERS = { portfolio: 'devledger/portfolio', blog: 'devledger/blog' };
 const ALLOWED_FORMATS = 'jpg,jpeg,png,webp';
 
 // Cloudinary's signing rule: sort the parameters by name, join them as name=value with &,
@@ -17,10 +19,12 @@ function signParams(params, apiSecret) {
   return crypto.createHash('sha1').update(toSign + apiSecret).digest('hex');
 }
 
-// The fixed settings of an upload: always the same folder and only picture formats.
+// The fixed settings of an upload: one of our folders and only picture formats.
 // They are part of the signature, so the browser cannot change them.
-function buildUploadSignature({ apiSecret, timestamp }) {
-  const params = { allowed_formats: ALLOWED_FORMATS, folder: UPLOAD_FOLDER, timestamp };
+// kind: 'portfolio' (default) or 'blog'; anything else uses the portfolio folder.
+function buildUploadSignature({ apiSecret, timestamp, kind = 'portfolio' }) {
+  const folder = Object.prototype.hasOwnProperty.call(UPLOAD_FOLDERS, kind) ? UPLOAD_FOLDERS[kind] : UPLOAD_FOLDER;
+  const params = { allowed_formats: ALLOWED_FORMATS, folder, timestamp };
   return { params, signature: signParams(params, apiSecret) };
 }
 
@@ -31,4 +35,4 @@ function isCloudinaryImageUrl(url, cloudName) {
   return new RegExp(`^https://res\\.cloudinary\\.com/${escaped}/image/upload/[A-Za-z0-9_\\-./,]+$`).test(url);
 }
 
-module.exports = { signParams, buildUploadSignature, isCloudinaryImageUrl, UPLOAD_FOLDER, ALLOWED_FORMATS };
+module.exports = { signParams, buildUploadSignature, isCloudinaryImageUrl, UPLOAD_FOLDER, UPLOAD_FOLDERS, ALLOWED_FORMATS };
